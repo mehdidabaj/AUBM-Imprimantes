@@ -1,5 +1,6 @@
 """Contrôles défensifs : adresses SNMP, communauté et limite de connexion."""
 
+import os
 import unittest
 
 import app as api
@@ -124,6 +125,30 @@ class LoginLimitTests(unittest.TestCase):
             self.attempt("203.0.113.10")
         other = self.attempt("203.0.113.11")
         self.assertEqual(other.status_code, 401)
+
+
+class ConnectionTargetTests(unittest.TestCase):
+    def test_local_host_is_tried_both_ways(self):
+        previous = os.environ.get("AUBM_DB_HOST")
+        os.environ["AUBM_DB_HOST"] = "localhost"
+        try:
+            self.assertEqual(api.connection_targets(), ["localhost", "127.0.0.1"])
+        finally:
+            if previous is None:
+                os.environ.pop("AUBM_DB_HOST", None)
+            else:
+                os.environ["AUBM_DB_HOST"] = previous
+
+    def test_a_remote_host_is_left_alone(self):
+        previous = os.environ.get("AUBM_DB_HOST")
+        os.environ["AUBM_DB_HOST"] = "10.1.1.8"
+        try:
+            self.assertEqual(api.connection_targets(), ["10.1.1.8"])
+        finally:
+            if previous is None:
+                os.environ.pop("AUBM_DB_HOST", None)
+            else:
+                os.environ["AUBM_DB_HOST"] = previous
 
 
 if __name__ == "__main__":

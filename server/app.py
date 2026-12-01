@@ -100,17 +100,37 @@ class ApiError(Exception):
         self.status = status
 
 
+def connection_targets():
+    """Hôtes locaux seulement. Un autre service MySQL du serveur n'est pas sollicité."""
+    host = (os.environ.get("AUBM_DB_HOST") or "127.0.0.1").strip() or "127.0.0.1"
+    targets = [host]
+    if host in {"localhost", "127.0.0.1"}:
+        for candidate in ("127.0.0.1", "localhost"):
+            if candidate not in targets:
+                targets.append(candidate)
+    return targets
+
+
 def connect():
-    return pymysql.connect(
-        host=os.environ.get("AUBM_DB_HOST", "127.0.0.1"),
-        user=os.environ.get("AUBM_DB_USER", "aubm"),
-        password=os.environ.get("AUBM_DB_PASSWORD", ""),
-        database=os.environ.get("AUBM_DB_NAME", "aubm_imprimantes"),
-        charset="utf8mb4",
-        cursorclass=pymysql.cursors.DictCursor,
-        autocommit=False,
-        connect_timeout=5,
-    )
+    last = None
+    for host in connection_targets():
+        try:
+            return pymysql.connect(
+                host=host,
+                user=os.environ.get("AUBM_DB_USER", "aubm"),
+                password=os.environ.get("AUBM_DB_PASSWORD", ""),
+                database=os.environ.get("AUBM_DB_NAME", "aubm_imprimantes"),
+                charset="utf8mb4",
+                cursorclass=pymysql.cursors.DictCursor,
+                autocommit=False,
+                connect_timeout=5,
+            )
+        except MySQLError as exc:
+            last = exc
+            code = exc.args[0] if exc.args else None
+            if code not in {1045, 2002, 2003}:
+                raise
+    raise last
 
 
 @contextmanager
@@ -1461,7 +1481,7 @@ def main():
             sync_places(conn)
             ensure_admin(conn)
     except ApiError as exc:
-        raise SystemExit(str(exc)) from exc
+        app.logger.error("La base n'est pas prête au démarrage : %s", exc)
     host = os.environ.get("AUBM_BIND", "127.0.0.1")
     port = int(os.environ.get("AUBM_PORT", "8765"))
     app.run(host=host, port=port, threaded=True, use_reloader=False)
